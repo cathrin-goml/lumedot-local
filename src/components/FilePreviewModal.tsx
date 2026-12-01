@@ -57,7 +57,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-white">
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-white shrink-0">
           <div className="flex items-center gap-3">
             <span
               className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-semibold ${
@@ -89,12 +89,12 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
         </div>
 
         {/* Modal Body / Iframe View */}
-        <div className="flex-1 w-full bg-slate-50 relative">
+        <div className="relative flex-1 min-h-0 w-full bg-slate-50 overflow-y-auto [-webkit-overflow-scrolling:touch]">
           <iframe
             title={fileName}
             src={targetUrl}
             srcDoc={!targetUrl ? emptyMessageHtml : undefined}
-            className="w-full h-full border-0"
+            className="absolute inset-0 w-full h-full border-0"
           />
         </div>
       </div>

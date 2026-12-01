@@ -11,14 +11,14 @@ export const Navbar: React.FC = () => {
           className="flex items-center gap-2.5"
         >
           <img
-            src="https://avatars.githubusercontent.com/u/174046562?s=200&v=4"
+            src="/logo.png"
             width={30}
             height={30}
-            alt="lumedot logo"
+            alt="Lumedot logo"
             className="rounded-lg"
           />
           <span className="text-xl font-semibold tracking-tight text-slate-900">
-            lumedot
+            Lumedot
           </span>
         </a>
       </div>

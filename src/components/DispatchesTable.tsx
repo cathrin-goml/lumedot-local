@@ -4,6 +4,7 @@ import { FilePreviewModal } from './FilePreviewModal';
 
 interface DispatchesTableProps {
   items?: DispatchItem[];
+  isLoading?: boolean;
   onStatusChange?: (id: string, status: DispatchItem['status']) => void;
 }
 
@@ -18,6 +19,7 @@ interface PreviewModalState {
 
 export const DispatchesTable: React.FC<DispatchesTableProps> = ({
   items: externalItems,
+  isLoading = false,
   onStatusChange,
 }) => {
   const [internalItems, setInternalItems] = useState<DispatchItem[]>([]);
@@ -102,7 +104,7 @@ export const DispatchesTable: React.FC<DispatchesTableProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search title, author, email..."
+              placeholder="Search title,email..."
               className="w-full pl-9 pr-3 py-1.5 text-xs text-slate-700 placeholder-slate-400 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500 transition-colors"
             />
           </div>
@@ -125,12 +127,13 @@ export const DispatchesTable: React.FC<DispatchesTableProps> = ({
               {filteredItems.length === 0 && (
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-slate-400 text-xs">
-                    No dispatches found
+                    {isLoading ? 'Loading reports...' : 'No dispatches found'}
                   </td>
                 </tr>
               )}
               {filteredItems.map((item) => {
-                const isDecided = item.status !== 'Pending Review';
+                const isActionDisabled =
+                  isLoading || item.status !== 'Pending Review';
 
                 return (
                   <tr
@@ -141,7 +144,8 @@ export const DispatchesTable: React.FC<DispatchesTableProps> = ({
                     <td className="py-4 px-6 align-middle">
                       <div className="font-semibold text-slate-900 text-sm">{item.title}</div>
                       <div className="text-slate-400 text-xs mt-0.5">
-                        {item.author} · {item.price}
+                        {item.author}
+                        {item.price ? ` · ${item.price}` : ''}
                       </div>
                     </td>
 
@@ -238,10 +242,10 @@ export const DispatchesTable: React.FC<DispatchesTableProps> = ({
                       <div className="inline-flex items-center justify-end gap-3">
                         <button
                           type="button"
-                          disabled={isDecided}
+                          disabled={isActionDisabled}
                           onClick={() => handleStatusChange(item.id, 'Rejected')}
                           className={`text-xs font-medium px-2 py-1 transition-colors ${
-                            isDecided
+                            isActionDisabled
                               ? 'text-slate-300 cursor-not-allowed'
                               : 'text-[#E11D48] hover:text-[#BE123C] cursor-pointer'
                           }`}
@@ -250,10 +254,10 @@ export const DispatchesTable: React.FC<DispatchesTableProps> = ({
                         </button>
                         <button
                           type="button"
-                          disabled={isDecided}
+                          disabled={isActionDisabled}
                           onClick={() => handleStatusChange(item.id, 'Accepted')}
                           className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-md shadow-xs transition-colors ${
-                            isDecided
+                            isActionDisabled
                               ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
                               : 'bg-[#059669] hover:bg-[#047857] text-white cursor-pointer'
                           }`}

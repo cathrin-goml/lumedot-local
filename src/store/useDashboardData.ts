@@ -1,119 +1,141 @@
 import { useState, useEffect, useCallback } from 'react';
-import type { MetricItem, DispatchItem } from '../types/dashboard';
-import {
-  fetchMetrics,
-  fetchDispatches,
-  updateDispatchStatusApi,
-} from '../api/dashboardService';
+import type { DispatchItem } from '../types/dashboard';
+import { fetchDispatches } from '../api/dashboardService';
 
-const defaultMetrics: MetricItem[] = [
-  {
-    id: 'visits',
-    label: "Day's Total Visits",
-    value: '0',
-    change: '0%',
-    changeContext: 'vs prev day',
-    isPrimary: true,
-  },
-  {
-    id: 'engagement',
-    label: 'Engagement Events',
-    value: '0',
-    change: '0%',
-    changeContext: 'CTR: 0%',
-  },
-  {
-    id: 'orders',
-    label: 'Completed Orders',
-    value: '0',
-    change: '0%',
-    changeContext: 'conv. rate',
-  },
-  {
-    id: 'sales',
-    label: 'Day Gross Sales',
-    value: '$0.00',
-    change: '$0.00',
-    changeContext: 'vs yesterday',
-  },
-];
+const getTodayUtcDate = () => new Date().toISOString().split('T')[0];
 
-export const useDashboardData = (pollIntervalMs = 5000) => {
-  const [metrics, setMetrics] = useState<MetricItem[]>(defaultMetrics);
-  const [dispatches, setDispatches] = useState<DispatchItem[]>([]);
-  const [isLive, setIsLive] = useState(true);
+const isValidCalendarDate = (value: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  return (
+    parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === month - 1 &&
+    parsed.getUTCDate() === day
+  );
+};
 
-  // Core data synchronization
-  const syncData = useCallback(async () => {
-    if (import.meta.env.VITE_API_BASE_URL) {
-      const todayUtc = new Date().toISOString().split('T')[0];
-      const [latestMetrics, latestDispatches] = await Promise.all([
-        fetchMetrics(),
-        fetchDispatches(todayUtc),
-      ]);
+const getInitialDate = (): string => {
+  const param = new URLSearchParams(window.location.search).get('date');
+  if (param && isValidCalendarDate(param)) {
+    return param;
+  }
+  return getTodayUtcDate();
+};
 
-      if (latestMetrics.length > 0) {
-        setMetrics(latestMetrics);
-      }
-
-      setDispatches((prev) => {
-        const localDecisions = new Map(prev.map((p) => [p.id, p.status]));
-        return latestDispatches.map((item) => {
-          const userStatus = localDecisions.get(item.id);
-          if (userStatus && userStatus !== 'Pending Review') {
-            return { ...item, status: userStatus };
-          }
-          return item;
-        });
-      });
+const mergeDispatches = (
+  prev: DispatchItem[],
+  latest: DispatchItem[]
+): DispatchItem[] => {
+  const localDecisions = new Map(prev.map((p) => [p.id, p.status]));
+  return latest.map((item) => {
+    const userStatus = localDecisions.get(item.id);
+    if (userStatus && userStatus !== 'Pending Review') {
+      return { ...item, status: userStatus };
     }
+    return item;
+  });
+};
+
+export const useDashboardData = () => {
+  const [selectedDate, setSelectedDate] = useState<string>(getInitialDate);
+  const [dispatches, setDispatches] = useState<DispatchItem[]>([]);
+  const [isLoadingLogs, setIsLoadingLogs] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const clearError = useCallback(() => {
+    setErrorMessage(null);
   }, []);
 
-  // Poll in background without refreshing the page
+  const syncData = useCallback(
+    async (dateOverride?: string) => {
+      if (!import.meta.env.VITE_API_BASE_URL) return;
+
+      const targetDate = dateOverride ?? selectedDate;
+      setIsLoadingLogs(true);
+      try {
+        const latestDispatches = await fetchDispatches(targetDate);
+        setDispatches((prev) => mergeDispatches(prev, latestDispatches));
+        setErrorMessage(null);
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error ? err.message : 'Failed to load report logs.'
+        );
+      } finally {
+        setIsLoadingLogs(false);
+      }
+    },
+    [selectedDate]
+  );
+
+  // Fetch once on every page load / refresh using the persisted URL date (or today)
   useEffect(() => {
-    if (!isLive) return;
+    if (!import.meta.env.VITE_API_BASE_URL) return;
 
-    const interval = setInterval(() => {
-      void syncData();
-    }, pollIntervalMs);
+    let cancelled = false;
 
-    return () => clearInterval(interval);
-  }, [isLive, pollIntervalMs, syncData]);
+    const loadInitial = async () => {
+      setIsLoadingLogs(true);
+      try {
+        const latestDispatches = await fetchDispatches(getInitialDate());
+        if (!cancelled) {
+          setDispatches((prev) => mergeDispatches(prev, latestDispatches));
+          setErrorMessage(null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setErrorMessage(
+            err instanceof Error ? err.message : 'Failed to load report logs.'
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoadingLogs(false);
+        }
+      }
+    };
+
+    void loadInitial();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Apply chosen YYYY-MM-DD date, persist in URL, and trigger GET /api/v1/reports/logs
+  const applyDate = useCallback(
+    (date: string) => {
+      if (!isValidCalendarDate(date)) return;
+
+      const url = new URL(window.location.href);
+      url.searchParams.set('date', date);
+      window.history.replaceState(null, '', url.toString());
+
+      setSelectedDate(date);
+      void syncData(date);
+    },
+    [syncData]
+  );
 
   // Update dispatch status without page reload
   const updateDispatchStatus = useCallback(
-    async (id: string, newStatus: DispatchItem['status']) => {
-      // Optimistic local state update
+    (id: string, newStatus: DispatchItem['status']) => {
       setDispatches((prev) =>
         prev.map((item) =>
           item.id === id ? { ...item, status: newStatus } : item
         )
       );
-
-      // If accepted, update orders metric live without page reload
-      if (newStatus === 'Accepted') {
-        setMetrics((prev) =>
-          prev.map((m) => {
-            if (m.id === 'orders') {
-              const currentOrders = parseInt(m.value, 10) || 0;
-              return { ...m, value: (currentOrders + 1).toString() };
-            }
-            return m;
-          })
-        );
-      }
-
-      // Notify backend API
-      await updateDispatchStatusApi(id, newStatus);
     },
     []
   );
 
   return {
-    metrics,
+    selectedDate,
+    applyDate,
     dispatches,
-    isLive,
-    setIsLive,
+    isLoadingLogs,
+    errorMessage,
+    clearError,
     syncData,
     updateDispatchStatus,
   };
